@@ -1,0 +1,8 @@
+# Example configuration for TyperAssistant
+
+[ollama]
+host = "http://localhost:11434"
+model = "llama3"
+
+[multi_agent]
+max_workers = 4

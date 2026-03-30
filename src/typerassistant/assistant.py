@@ -12,7 +12,7 @@ from openai.types.beta.assistant import Assistant as RemoteAssistant
 from openai.types.beta.thread import Thread
 from openai.types.beta.threads import RequiredActionFunctionToolCall
 from openai.types.beta.threads.run_submit_tool_outputs_params import ToolOutput
-from openai.types.beta.threads.thread_message import ThreadMessage
+from openai.types.beta.threads.message import Message as ThreadMessage
 from rich import print
 from rich.panel import Panel
 from rich.prompt import Confirm
