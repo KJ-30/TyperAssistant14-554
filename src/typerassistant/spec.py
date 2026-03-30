@@ -1,8 +1,18 @@
 from dataclasses import dataclass
-from typing import Any, Callable, Optional
+from typing import Any, Callable, Optional, TypedDict
 
-from openai.types.beta.assistant_create_params import ToolAssistantToolsFunction
-from openai.types.shared_params import FunctionDefinition, FunctionParameters
+try:
+    from openai.types.beta.assistant_create_params import ToolAssistantToolsFunction
+except ImportError:
+    ToolAssistantToolsFunction = TypedDict(
+        "ToolAssistantToolsFunction",
+        {"type": str, "function": dict},
+    )
+
+try:
+    from openai.types.shared_params import FunctionDefinition, FunctionParameters
+except ImportError:
+    from openai.types.shared import FunctionDefinition, FunctionParameters
 
 
 @dataclass

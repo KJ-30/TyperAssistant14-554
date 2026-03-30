@@ -2,10 +2,11 @@ from __future__ import annotations
 
 import sys
 from dataclasses import KW_ONLY, dataclass, field
-from typing import Callable, Iterable, Optional, Type
+from typing import Any, Callable, Iterable, List, Optional, Type, Union
 
 import typer
 from openai import OpenAI
+from rich import print as rich_print
 from typer.main import get_command_from_info
 
 from .assistant import Assistant, AssistantT
@@ -22,17 +23,12 @@ class TyperAssistant(Assistant):
     name: str = field(init=False)
 
     def __post_init__(self):
-        # In AppAssistant, we always infer the name
         self.name = self.app.info.name or sys.argv[0]
 
     @classmethod
     def from_id(cls: Type[AssistantT], assistant_id: str, client: Optional[OpenAI] = None) -> AssistantT:
-        """from_id is disabled for TyperAssistant, use from_id_with_app instead."""
-        # TODO this is ugly and bad but I could not find a way to satisfy LSP.
-        # Even uglier: to get the unused variable warning to go away, these two asserts:
         assert client or True
         assert assistant_id or True
-        # Just an ugly, ugly function. Two out of five stars. I'm sorry.
         raise NotImplementedError("from_id is disabled for TyperAssistant, use from_id_with_app instead.")
 
     @classmethod
@@ -45,10 +41,61 @@ class TyperAssistant(Assistant):
         )
 
     def functions(self) -> Iterable[FunctionSpec]:
-        """Generate FunctionSpecs from the Typer app."""
-        yield from super().functions()  # currently a non-op but may be useful to others
+        yield from super().functions()
         for func in typerfunc(self.app):
             yield func
+
+
+@dataclass
+class TyperAssistantLocal:
+    """A local Ollama-based Assistant generated from a Typer app."""
+
+    app: typer.Typer
+    model: str = "llama2"
+    _: KW_ONLY
+    host: Optional[str] = None
+    instructions: str = "The agent is an interface to a python Typer CLI. The tools available correspond to typer commands. Please help the user with their queries, executing CLI functions as needed. Be concise, but don't shorten the function names even if they look like file paths."
+    name: str = field(init=False)
+    _assistant: Any = field(default=None, repr=False)
+
+    def __post_init__(self):
+        self.name = self.app.info.name or sys.argv[0]
+
+    def _create_ollama_assistant(self) -> Assistant:
+        from .local import OllamaAssistant
+
+        class _LocalTyperAssistant(OllamaAssistant):
+            def __init__(inner_self, app: typer.Typer, model: str, host: Optional[str], instructions: str, name: str):
+                super().__init__(
+                    name=name,
+                    model=model,
+                    host=host,
+                    instructions=instructions,
+                )
+                inner_self._app = app
+
+            def functions(inner_self) -> Iterable[FunctionSpec]:
+                yield from super().functions()
+                for func in typerfunc(inner_self._app):
+                    yield func
+
+        return _LocalTyperAssistant(
+            app=self.app,
+            model=self.model,
+            host=self.host,
+            instructions=self.instructions,
+            name=self.name,
+        )
+
+    def ask(
+        self,
+        query: str,
+        use_commands: bool = True,
+        confirm_commands: bool = True,
+        instructions: Optional[str] = None,
+    ) -> str:
+        assistant = self._create_ollama_assistant()
+        return assistant.ask(query, use_commands=use_commands, confirm_commands=confirm_commands, instructions=instructions)
 
 
 def register_assistant(
@@ -56,24 +103,85 @@ def register_assistant(
     command_name: str = "ask",
     client: Optional[OpenAI] = None,
     client_factory: Optional[Callable[[], OpenAI]] = None,
+    local_model: Optional[str] = None,
+    parallel: bool = False,
+    ollama_host: Optional[str] = None,
 ) -> None:
-    """Create a command for the typer application that queries an automatically generated assistant."""
+    """Create a command for the typer application that queries an automatically generated assistant.
+
+    Args:
+        app: The Typer application to register the command with.
+        command_name: The name of the command to create.
+        client: An OpenAI client instance (for OpenAI mode).
+        client_factory: A factory function to create an OpenAI client.
+        local_model: If specified, use local Ollama model with this name.
+        parallel: Enable parallel multi-agent execution.
+        ollama_host: Override Ollama host URL.
+    """
     if client is not None and client_factory is not None:
         raise ValueError("Cannot specify both client and client_factory")
 
-    if client_factory is not None:
-        client = client_factory()
-    elif client is None:
-        client = OpenAI()
+    def _get_client() -> Optional[OpenAI]:
+        if client is not None:
+            return client
+        if client_factory is not None:
+            return client_factory()
+        if local_model is None:
+            return OpenAI()
+        return None
 
     def _ask_command(
-        query: str, use_commands: bool = True, confirm_commands: bool = False, replace_assistant: bool = False
+        query: str,
+        use_commands: bool = True,
+        confirm_commands: bool = False,
+        replace_assistant: bool = False,
     ):
-        """Ask an assistant for help, optionally using other commands from this application."""
-        assistant = TyperAssistant(app=app, replace=replace_assistant)
-        print(assistant.ask(query, use_commands=use_commands, confirm_commands=confirm_commands))
+        if local_model:
+            assistant = TyperAssistantLocal(
+                app=app,
+                model=local_model,
+                host=ollama_host,
+            )
+            rich_print(assistant.ask(query, use_commands=use_commands, confirm_commands=confirm_commands))
+        elif parallel:
+            from .multi_agent import AgentSwarm, AgentTask
+
+            effective_client = _get_client()
+            assistants = _create_parallel_assistants(app, effective_client, replace_assistant)
+            swarm = AgentSwarm(agents=assistants)
+            tasks = [AgentTask(query=query, agent_index=i) for i in range(len(assistants))]
+            results = swarm.execute(tasks)
+            swarm.display_results()
+        else:
+            effective_client = _get_client()
+            assistant = TyperAssistant(app=app, client=effective_client, replace=replace_assistant)
+            rich_print(assistant.ask(query, use_commands=use_commands, confirm_commands=confirm_commands))
 
     app.command(command_name, context_settings={"obj": {"omit_from_assistant": True}})(_ask_command)
+
+
+def _create_parallel_assistants(
+    app: typer.Typer,
+    client: Optional[OpenAI],
+    replace: bool,
+) -> List[Assistant]:
+    assistants = [
+        TyperAssistant(
+            app=app,
+            client=client,
+            replace=replace,
+            instructions="You are a helpful assistant focused on providing accurate and detailed responses.",
+            name=f"{app.info.name or 'assistant'}_agent_1",
+        ),
+        TyperAssistant(
+            app=app,
+            client=client,
+            replace=replace,
+            instructions="You are a concise assistant focused on brief, actionable answers.",
+            name=f"{app.info.name or 'assistant'}_agent_2",
+        ),
+    ]
+    return assistants
 
 
 def typerfunc(app: typer.Typer, command_prefix: Optional[str] = None) -> list[FunctionSpec]:
