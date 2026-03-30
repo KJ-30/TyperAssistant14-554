@@ -1,0 +1,28 @@
+# Example TyperAssistant configuration file
+# Copy this file to typerassistant.toml and customize as needed
+
+[model]
+# Provider: "openai" or "ollama"
+provider = "ollama"
+# Model name (for Ollama: llama2, mistral, codellama, etc.)
+model = "llama2"
+# Temperature for generation (0.0 - 1.0)
+temperature = 0.7
+# Optional: API key for OpenAI
+# api_key = "your-api-key-here"
+
+[swarm]
+# Maximum concurrent agent calls
+max_concurrent = 10
+# Use async execution when available
+use_async = true
+# Default parallel mode for agent queries
+default_parallel = true
+
+[ollama]
+# Ollama server host (can also be set via OLLAMA_HOST environment variable)
+host = "http://localhost:11434"
+
+[openai]
+# OpenAI API key (can also be set via OPENAI_API_KEY environment variable)
+# api_key = "your-api-key-here"
