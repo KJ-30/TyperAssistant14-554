@@ -1,0 +1,8 @@
+[ollama]
+host = "http://localhost:11434"
+model = "llama2"
+timeout = 120
+
+[multi_agent]
+max_concurrent = 5
+timeout = 300
