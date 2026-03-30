@@ -1,8 +1,16 @@
 from dataclasses import dataclass
 from typing import Any, Callable, Optional
 
-from openai.types.beta.assistant_create_params import ToolAssistantToolsFunction
-from openai.types.shared_params import FunctionDefinition, FunctionParameters
+try:
+    from openai.types.beta.assistant_create_params import ToolAssistantToolsFunction
+except ImportError:
+    from openai.types.beta.assistant import AssistantTool as ToolAssistantToolsFunction
+
+try:
+    from openai.types.shared_params import FunctionDefinition, FunctionParameters
+except ImportError:
+    from openai.types.shared_params.function_definition import FunctionDefinition
+    FunctionParameters = dict
 
 
 @dataclass

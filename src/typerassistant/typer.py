@@ -67,9 +67,28 @@ def register_assistant(
         client = OpenAI()
 
     def _ask_command(
-        query: str, use_commands: bool = True, confirm_commands: bool = False, replace_assistant: bool = False
+        query: str,
+        no_use_commands: bool = typer.Option(
+            False,
+            "--no-use-commands",
+            is_flag=True,
+            help="Disable the use of commands from the application.",
+        ),
+        confirm_commands: bool = typer.Option(
+            False,
+            "--confirm-commands",
+            is_flag=True,
+            help="Require confirmation before executing commands.",
+        ),
+        replace_assistant: bool = typer.Option(
+            False,
+            "--replace-assistant",
+            is_flag=True,
+            help="Replace the assistant if it already exists.",
+        ),
     ):
         """Ask an assistant for help, optionally using other commands from this application."""
+        use_commands = not no_use_commands
         assistant = TyperAssistant(app=app, replace=replace_assistant)
         print(assistant.ask(query, use_commands=use_commands, confirm_commands=confirm_commands))
 
